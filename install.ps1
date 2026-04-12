@@ -12,7 +12,7 @@ Write-Host ""
 # 2. Hilfsfunktion für die Ja/Nein Abfrage
 function Confirm-Installation ($GroupName) {
     while ($true) {
-        $response = Read-Host "Möchtest du die Programme für '$GroupName' installieren? (j/n)"
+        $response = Read-Host "Möchtest du '$GroupName' installieren? (j/n)"
         if ($response -match "^[jJ]$") { return $true }
         if ($response -match "^[nN]$") { return $false }
     }
@@ -26,7 +26,7 @@ $packages = [ordered]@{
         "Google.Chrome",
         "WhatsApp.WhatsApp",
         "Spotify.Spotify",
-        "Microsoft.Office", # Installiert die Office 365 / Office Suite
+        "Microsoft.Office",
         "Microsoft.Teams"
     )
     "Entwicklung" = @(
@@ -34,7 +34,7 @@ $packages = [ordered]@{
         "Neovim.Neovim",
         "Oracle.VirtualBox",
         "PuTTY.PuTTY",
-        "MSYS2.MSYS2", # Beinhaltet GCC und andere GNU-Tools
+        "MSYS2.MSYS2",
         "Python.Python.3.12",
         "OpenJS.NodeJS",
         "Microsoft.VisualStudio.2022.Community",
@@ -65,17 +65,40 @@ $packages = [ordered]@{
     )
 }
 
-# 4. Installation der Gruppen
+# --- PHASE 1: KONFIGURATION (Hier musst du tippen) ---
+Write-Host "--- PHASE 1: Konfiguration ---" -ForegroundColor Yellow
+$selections = @{}
+
+# Für jede Gruppe fragen und Antwort speichern
+foreach ($groupName in $packages.Keys) {
+    $selections[$groupName] = Confirm-Installation -GroupName $groupName
+}
+
+# Separat für WSL fragen
+$installWSL = Confirm-Installation -GroupName "WSL (Windows Subsystem for Linux)"
+
+Write-Host "`n==========================================" -ForegroundColor Cyan
+Write-Host "Konfiguration abgeschlossen!" -ForegroundColor Green
+Write-Host "Du kannst den PC jetzt arbeiten lassen. :)" -ForegroundColor Green
+Write-Host "==========================================`n" -ForegroundColor Cyan
+Start-Sleep -Seconds 3
+
+
+# --- PHASE 2: INSTALLATION (Hier kannst du weggehen) ---
+Write-Host "--- PHASE 2: Installation ---" -ForegroundColor Yellow
+
 foreach ($group in $packages.GetEnumerator()) {
     $groupName = $group.Key
     $appList = $group.Value
 
-    if (Confirm-Installation -GroupName $groupName) {
+    # Prüfen, ob bei der Frage-Phase "Ja" (true) geantwortet wurde
+    if ($selections[$groupName]) {
         Write-Host "Starte Installation für: $groupName..." -ForegroundColor Green
         
         foreach ($app in $appList) {
-            Write-Host " -> Installiere $app..." -ForegroundColor Yellow
-            winget install --id $app --exact --silent --accept-package-agreements --accept-source-agreements
+            Write-Host " -> Installiere $app..." -ForegroundColor Cyan
+            # Der Parameter "--source winget" verhindert den msstore Zertifikats-Bug!
+            winget install --id $app --exact --source winget --silent --accept-package-agreements --accept-source-agreements
         }
         Write-Host "Gruppe '$groupName' abgeschlossen!`n" -ForegroundColor Green
     } else {
@@ -83,14 +106,12 @@ foreach ($group in $packages.GetEnumerator()) {
     }
 }
 
-# 5. Sonderfall: WSL (Windows Subsystem for Linux)
-Write-Host "------------------------------------------" -ForegroundColor Cyan
-if (Confirm-Installation -GroupName "WSL (Windows Subsystem for Linux)") {
-    Write-Host "Installiere WSL... (Dies kann einen Moment dauern und erfordert einen Neustart)" -ForegroundColor Green
-    wsl --install --no-distribution # Installiert WSL. Die Distro (z.B. Ubuntu) kannst du beim ersten Start aus dem Store ziehen.
-} else {
-    Write-Host "Überspringe WSL.`n" -ForegroundColor DarkGray
+# 5. Sonderfall: WSL am Ende installieren
+if ($installWSL) {
+    Write-Host "------------------------------------------" -ForegroundColor Cyan
+    Write-Host "Installiere WSL... (Dies kann einen Moment dauern)" -ForegroundColor Green
+    wsl --install --no-distribution
 }
 
 Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host "Setup abgeschlossen! Bitte starte deinen PC neu." -ForegroundColor Green
+Write-Host "Setup komplett abgeschlossen! Bitte starte deinen PC neu." -ForegroundColor Green
