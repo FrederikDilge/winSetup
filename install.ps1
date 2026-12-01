@@ -1,158 +1,158 @@
+﻿# ==========================================
+# Automatisches Windows Setup-Script
+# Laeuft komplett ohne Rueckfragen durch. Als Administrator starten:
+#   Set-ExecutionPolicy Bypass -Scope Process -Force; .\install.ps1
+#
+# Optionen:
+#   -OhneUserApps       Spotify, Discord usw. nicht automatisch installieren
+#   -OhneNichtStille    install-interaktiv.ps1 am Ende NICHT starten
 # ==========================================
-# 1. Administrator-Rechte prüfen
-# ==========================================
-if (!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Warning "Bitte starte PowerShell als Administrator und führe das Script erneut aus!"
-    exit
+param(
+    [switch] $OhneUserApps,
+    [switch] $OhneNichtStille
+)
+
+. "$PSScriptRoot\common.ps1"
+
+if (-not (Test-Admin)) {
+    Write-Warning "Bitte starte PowerShell als Administrator und fuehre das Script erneut aus!"
+    exit 1
 }
+
+# Node.js: $true = nvm-windows (mehrere Node-Versionen, danach 'nvm install lts'),
+#          $false = festes Node.js (aktuelle Version). Beides gleichzeitig vertraegt sich nicht.
+$NodeUeberNvm = $false
+
+$LogOrdner = Join-Path $PSScriptRoot 'logs'
+New-Item -ItemType Directory -Force $LogOrdner | Out-Null
+$Stempel = Get-Date -Format 'yyyy-MM-dd_HH-mm'
+Start-Transcript -Path (Join-Path $LogOrdner "install_$Stempel.log") | Out-Null
 
 Write-Host "==========================================" -ForegroundColor Cyan
 Write-Host "  Automatisches Windows Setup-Script      " -ForegroundColor Cyan
+Write-Host "  Keine Eingaben noetig - Zeit fuer Kaffee :)" -ForegroundColor Cyan
 Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host ""
+
+Initialize-Winget
 
 # ==========================================
-# 2. Hilfsfunktion für die Ja/Nein Abfrage
+# Programm-Gruppen (winget IDs)
 # ==========================================
-function Confirm-Installation ($GroupName) {
-    while ($true) {
-        $response = Read-Host "Möchtest du '$GroupName' installieren? (j/n)"
-        if ($response -match "^[jJ]$") { return $true }
-        if ($response -match "^[nN]$") { return $false }
-    }
-}
-
-# ==========================================
-# 3. Programm-Gruppen definieren
-# ==========================================
-
-# Diese Apps hassen Admin-Rechte und werden ganz am Ende separat behandelt
-$userContextApps = @(
-    "Spotify.Spotify",
-    "Discord.Discord",
-    "WhatsApp.WhatsApp"
-)
-
-# Das Kern-Setup (Winget IDs)
 $packages = [ordered]@{
     "Basis & Browser" = @(
+        "Microsoft.VCRedist.2015+.x64",   # wird u.a. von VirtualBox und Afterburner gebraucht
         "7zip.7zip",
         "Mozilla.Firefox",
         "Google.Chrome",
         "Microsoft.Office",
-        "Microsoft.Teams"
+        "Microsoft.Teams",
+        "KeePassXCTeam.KeePassXC",
+        "Notepad++.Notepad++",
+        "VideoLAN.VLC"
     )
     "Entwicklung" = @(
-        "Docker.DockerDesktop",
+        "Git.Git",
+        "GitHub.cli",
         "Neovim.Neovim",
-        "Oracle.VirtualBox",
         "PuTTY.PuTTY",
         "MSYS2.MSYS2", # Beinhaltet den GCC Compiler
-        "Python.Python.3.12",
-        "OpenJS.NodeJS",
-        "Microsoft.VisualStudio.2022.Community",
+        @{ Id = "Python.Python.3.12"; Args = @('--override', '/quiet InstallAllUsers=1 PrependPath=1 Include_launcher=1') },
+        $(if ($NodeUeberNvm) { "AuthorSoftware.NVMWindows" } else { "OpenJS.NodeJS" }),
+        "Rustlang.Rustup",
+        "Kitware.CMake",
+        "Microsoft.VisualStudio.2022.Community",   # nur Core-Editor, Workloads spaeter im VS Installer
         "Microsoft.VisualStudioCode",
         "Postman.Postman",
         "ArduinoSA.IDE.stable",
-        "Git.Git",
-        "Rustlang.Rustup"
+        "Docker.DockerDesktop",                    # braucht WSL (wird vorher aktiviert)
+        "WiresharkFoundation.Wireshark",
+        "Gyan.FFmpeg"
     )
     "Gaming & Kommunikation" = @(
         "Valve.Steam",
         "EpicGames.EpicGamesLauncher",
-        "Blizzard.BattleNet",
         "Ubisoft.Connect",
-        "RockstarGames.Launcher",
-        "RiotGames.RiotClient",
         "TeamSpeakSystems.TeamSpeakClient",
-        "Mojang.MinecraftLauncher"
+        "Mojang.MinecraftLauncher",
+        "Overwolf.CurseForge",
+        "LabyMediaGmbH.LabyModLauncher"
     )
     "System-Tools & Hardware" = @(
         "CrystalDewWorld.CrystalDiskInfo",
         "Elgato.4KCaptureUtility",
         "Guru3D.Afterburner",
+        "Guru3D.RTSS",          # bringt Afterburner meist mit - dann wird es hier uebersprungen
         "MSI.Kombustor.4",
         "Insecure.Nmap",
-        "JAMSoftware.TreeSize.Free"
+        "JAMSoftware.TreeSize.Free",
+        "RaspberryPiFoundation.RaspberryPiImager"
     )
 }
 
-# ==========================================
-# --- PHASE 1: KONFIGURATION ---
-# ==========================================
-Write-Host "--- PHASE 1: Konfiguration ---" -ForegroundColor Yellow
-$selections = @{}
-
-# Für jede normale Gruppe fragen
-foreach ($groupName in $packages.Keys) {
-    $selections[$groupName] = Confirm-Installation -GroupName $groupName
-}
-
-# Spezifische Fragen für Sonderfälle
-$installWSL = Confirm-Installation -GroupName "WSL (Windows Subsystem for Linux)"
-$installUserApps = Confirm-Installation -GroupName "User-Apps (Spotify, Discord, WhatsApp)"
-
-Write-Host "`n==========================================" -ForegroundColor Cyan
-Write-Host "Konfiguration abgeschlossen! PC arbeitet jetzt." -ForegroundColor Green
-Write-Host "Du kannst dir jetzt einen Kaffee holen. :)" -ForegroundColor Green
-Write-Host "==========================================`n" -ForegroundColor Cyan
-Start-Sleep -Seconds 3
-
+$wslDistros = @(
+    "Canonical.Ubuntu",
+    "OffSec.KaliLinux"
+)
 
 # ==========================================
-# --- PHASE 2: INSTALLATION (Admin) ---
+# PHASE 1: WSL (vor Docker!)
 # ==========================================
-Write-Host "--- PHASE 2: Installation ---" -ForegroundColor Yellow
+Write-Host "`n=== WSL ===" -ForegroundColor Green
+wsl --install --no-distribution
+$script:Ergebnisse.Add([pscustomobject]@{ Paket = 'WSL'; Ok = ($LASTEXITCODE -in 0, 3010); Status = "Exit $LASTEXITCODE, Neustart noetig" })
 
-foreach ($group in $packages.GetEnumerator()) {
-    $groupName = $group.Key
-    $appList = $group.Value
+# ==========================================
+# PHASE 2: Programme (Admin, still)
+# ==========================================
+Install-Gruppen $packages
 
-    if ($selections[$groupName]) {
-        Write-Host "Starte Installation für: $groupName..." -ForegroundColor Green
-        
-        foreach ($app in $appList) {
-            Write-Host " -> Installiere $app..." -ForegroundColor Cyan
-            
-            # Sonderfall: Battle.net braucht zwingend einen Installationspfad
-            if ($app -eq "Blizzard.BattleNet") {
-                winget install --id $app --exact --source winget --silent --accept-package-agreements --accept-source-agreements --location "C:\Program Files (x86)\Battle.net"
-            } 
-            # Standard-Installation für alle anderen
-            else {
-                winget install --id $app --exact --source winget --silent --accept-package-agreements --accept-source-agreements
-            }
+Write-Host "`n=== WSL-Distributionen ===" -ForegroundColor Green
+foreach ($d in $wslDistros) { Install-App $d }
+
+# ==========================================
+# PHASE 3: User-Apps (laufen als normaler Benutzer, ohne Admin)
+# ==========================================
+if (-not $OhneUserApps) {
+    Write-Host "`n=== User-Apps (als normaler Benutzer) ===" -ForegroundColor Green
+    $benutzer = (Get-CimInstance Win32_ComputerSystem).UserName   # der angemeldete Benutzer, nicht der Admin
+    $fertig   = Join-Path $LogOrdner "user-apps_$Stempel.done"
+    $userLog  = Join-Path $LogOrdner "user-apps_$Stempel.log"
+    $taskName = 'winSetup-UserApps'
+
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument (
+        "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\install-user.ps1`" -LogDatei `"$userLog`" -FertigDatei `"$fertig`"")
+    $principal = New-ScheduledTaskPrincipal -UserId $benutzer -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null
+    Start-ScheduledTask -TaskName $taskName
+
+    Write-Host "Laeuft in eigenem Fenster als $benutzer, warte auf Abschluss (max. 60 min)..."
+    $bis = (Get-Date).AddMinutes(60)
+    while (-not (Test-Path $fertig) -and (Get-Date) -lt $bis) { Start-Sleep -Seconds 10 }
+    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+
+    if (Test-Path $fertig) {
+        Get-Content $fertig | ForEach-Object {
+            $p = $_ -split "`t"
+            $script:Ergebnisse.Add([pscustomobject]@{ Paket = $p[0]; Ok = [bool]::Parse($p[1]); Status = "$($p[2]) (User)" })
         }
-        Write-Host "Gruppe '$groupName' abgeschlossen!`n" -ForegroundColor Green
     } else {
-        Write-Host "Überspringe $groupName.`n" -ForegroundColor DarkGray
+        Write-Warning "User-Apps nicht fertig geworden. Manuell nachholen: install-user.ps1 in NORMALER PowerShell starten."
+        $script:Ergebnisse.Add([pscustomobject]@{ Paket = 'install-user.ps1'; Ok = $false; Status = 'Timeout / nicht gelaufen' })
     }
 }
 
-# Sonderfall: WSL (muss über Windows-eigenes Tool installiert werden)
-if ($installWSL) {
-    Write-Host "------------------------------------------" -ForegroundColor Cyan
-    Write-Host "Installiere WSL... (Dies kann einen Moment dauern)" -ForegroundColor Green
-    wsl --install --no-distribution
+# ==========================================
+# PHASE 4: Nicht ganz stille Installer (koennen Fenster zeigen)
+# ==========================================
+if (-not $OhneNichtStille) {
+    . "$PSScriptRoot\install-interaktiv.ps1" -AlsTeil
 }
 
-Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host "Admin-Setup abgeschlossen!" -ForegroundColor Green
+Show-Zusammenfassung
 
+Write-Host "`nManuell installieren (nicht per winget verfuegbar):" -ForegroundColor Yellow
+Write-Host "  siehe README.md -> 'Manuelle Programme'"
+if ($NodeUeberNvm) { Write-Host "`nNach dem Neustart: 'nvm install lts' und 'nvm use lts'" -ForegroundColor Yellow }
 
-# ==========================================
-# --- PHASE 3: USER APPS NACHBEREITUNG ---
-# ==========================================
-if ($installUserApps) {
-    Write-Host "`nACHTUNG: Folgende Programme konnten nicht installiert werden, da sie keine Administrator-Rechte moegen:" -ForegroundColor Red
-    Write-Host ($userContextApps -join ", ") -ForegroundColor Yellow
-    Write-Host "`nBITTE MACHE FOLGENDES NACH DEM NEUSTART:" -ForegroundColor Cyan
-    Write-Host "1. Oeffne ein NORMALES PowerShell-Fenster (OHNE Admin-Rechte)."
-    Write-Host "2. Kopiere den folgenden Befehl und fuege ihn dort ein:`n"
-    
-    $userCommand = "winget install --id $($userContextApps -join ' --id ') --exact --source winget --silent --accept-package-agreements --accept-source-agreements"
-    Write-Host $userCommand -ForegroundColor Green -BackgroundColor Black
-    Write-Host ""
-}
-
-Write-Host "Script ist komplett durchgelaufen. Bitte starte deinen PC jetzt neu." -ForegroundColor Green
+Stop-Transcript | Out-Null
+Write-Host "`nScript ist komplett durchgelaufen. Bitte starte deinen PC jetzt neu." -ForegroundColor Green
