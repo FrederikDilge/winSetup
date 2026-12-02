@@ -65,6 +65,7 @@ $packages = [ordered]@{
         "Postman.Postman",
         "ArduinoSA.IDE.stable",
         "Docker.DockerDesktop",                    # braucht WSL (wird vorher aktiviert)
+        "Tailscale.Tailscale",                     # Vaultwarden per 'tailscale serve' im Tailnet
         "WiresharkFoundation.Wireshark",
         "Gyan.FFmpeg"
     )
